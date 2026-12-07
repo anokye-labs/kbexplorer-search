@@ -78,6 +78,21 @@ Branch protection: check, don't assume. This repo currently has **no** branch pr
 
 For multi-step or multi-repo work, see kbexplorer-template's `.agents/skills/wbs-builder/` for workback-schedule construction.
 
+## Quality bar
+
+Before pushing, every gate must pass:
+
+```bash
+npm run lint
+npm run typecheck
+npm run coverage
+npm run build
+```
+
+- Coverage floors enforced in CI (`vitest.config.ts`): 92% statements, 86% branches, 91% functions, 92% lines. `src/access.ts` and `src/drift.ts` are pinned at 100% across all four metrics.
+- Never lower a threshold, raise it when coverage rises, and do not add coverage-ignore comments.
+- Write tests first for behavior changes.
+
 ## Verification
 
-Before declaring work done, run `npm run build && npm run lint && npm test` and confirm all pass.
+Before declaring work done, run `npm run lint && npm run typecheck && npm run coverage && npm run build` and confirm all pass.
