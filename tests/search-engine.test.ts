@@ -177,6 +177,28 @@ describe('createSearchEngine', () => {
     expect(results.every((r) => r.cluster === 'engine')).toBe(true);
     expect(results.map((r) => r.nodeId)).not.toContain('audit');
   });
+
+  it('handles zero query vectors, entityType filtering, and orphan vectors', async () => {
+    const provider = mockProvider({
+      'zero': [0, 0, 0],
+      'query': normalize([0.5, 0.5, 0.5]),
+    });
+    const artifactWithOrphan: EmbeddingArtifact = {
+      ...artifact,
+      vectors: [
+        ...artifact.vectors,
+        { unitId: 'orphan-unit', vector: normalize([1, 0, 0]), model: 'mock-model', dimensions: 3 },
+      ],
+    };
+    const engine = createSearchEngine(artifactWithOrphan, provider);
+
+    const zeroResults = await engine.search('zero', { minScore: 0 });
+    expect(zeroResults.every((r) => r.score === 0)).toBe(true);
+    expect(zeroResults.map((r) => r.nodeId)).not.toContain('orphan-unit');
+
+    const typedResults = await engine.search('query', { entityType: 'nonexistent-type' });
+    expect(typedResults).toEqual([]);
+  });
 });
 
 describe('makeSnippet', () => {
