@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { createSearchEngine } from '../src/search-engine.js';
+import { makeSnippet } from '../src/snippet.js';
 import type { EmbeddingProvider } from '../src/providers/interface.js';
 import type { EmbeddingArtifact, SearchUnit, EmbeddingVector } from '../src/types.js';
 
@@ -175,5 +176,16 @@ describe('createSearchEngine', () => {
     });
     expect(results.every((r) => r.cluster === 'engine')).toBe(true);
     expect(results.map((r) => r.nodeId)).not.toContain('audit');
+  });
+});
+
+describe('makeSnippet', () => {
+  it('strips header before double newline and preserves short bodies', () => {
+    expect(makeSnippet('Title: Foo\n\nShort body text.')).toBe('Short body text.');
+  });
+
+  it('truncates bodies exceeding maxWords with ellipsis', () => {
+    const words = Array.from({ length: 10 }, (_, i) => `word${i}`).join(' ');
+    expect(makeSnippet(words, 4)).toBe('word0 word1 word2 word3...');
   });
 });
