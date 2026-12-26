@@ -1,8 +1,8 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parseServeArgs, startServe } from '../src/cli.js';
+import { parseServeArgs, startServe, main } from '../src/cli.js';
 import { writeArtifacts, writeLexicalArtifacts } from '../src/artifacts.js';
 import { buildLexicalIndex } from '../src/providers/lexical.js';
 import type { EmbeddingProvider } from '../src/providers/interface.js';
@@ -82,6 +82,59 @@ describe('parseServeArgs', () => {
   it('recognizes --help', () => {
     expect(parseServeArgs(['--help']).help).toBe(true);
     expect(parseServeArgs(['-h']).help).toBe(true);
+  });
+
+  it('parses the alternate --flag=value / --flag value forms and missing trailing values', () => {
+    const o = parseServeArgs([
+      '--dir=.alt',
+      '--port', '8800',
+      '--host=::1',
+      '--provider', 'lexical',
+      '--model=custom-model',
+      '--dimensions', '512',
+    ]);
+    expect(o.dir).toBe('.alt');
+    expect(o.port).toBe(8800);
+    expect(o.host).toBe('::1');
+    expect(o.provider).toBe('lexical');
+    expect(o.model).toBe('custom-model');
+    expect(o.dimensions).toBe(512);
+
+    expect(parseServeArgs(['--dir']).dir).toBe('.search');
+    expect(parseServeArgs(['--host']).host).toBe('127.0.0.1');
+    expect(parseServeArgs(['--provider']).provider).toBe('openai');
+    expect(Number.isNaN(parseServeArgs(['--port']).port)).toBe(true);
+    expect(Number.isNaN(parseServeArgs(['--dimensions']).dimensions)).toBe(true);
+  });
+});
+
+describe('main', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    process.exitCode = undefined;
+  });
+
+  it('prints top-level help when called with no args or --help / -h', async () => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    await main([]);
+    await main(['--help']);
+    await main(['-h']);
+    expect(logSpy).toHaveBeenCalledTimes(3);
+    expect(String(logSpy.mock.calls[0]?.[0])).toContain('Usage: kbexplorer-search');
+  });
+
+  it('prints serve help when called with serve --help', async () => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    await main(['serve', '--help']);
+    expect(logSpy).toHaveBeenCalledTimes(1);
+    expect(String(logSpy.mock.calls[0]?.[0])).toContain('Usage: kbexplorer-search serve');
+  });
+
+  it('logs an error and sets exitCode = 1 for unknown commands', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await main(['bogus']);
+    expect(errSpy).toHaveBeenCalledWith('Unknown command: bogus');
+    expect(process.exitCode).toBe(1);
   });
 });
 
