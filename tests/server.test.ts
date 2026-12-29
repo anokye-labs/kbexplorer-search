@@ -306,9 +306,17 @@ describe('search server — malformed request targets (#49)', () => {
     expect((await rawRequest(port, {})).status).toBe(200);
   });
 
-  it('serves requests when bound to an IPv6 host', async () => {
+  it('serves requests when bound to an IPv6 host', async ({ skip }) => {
     const v6 = createSearchServer(artifact, mockProvider(), { port: 0, host: '::1' });
-    const v6Port = await v6.start();
+    let v6Port: number;
+    try {
+      v6Port = await v6.start();
+    } catch (error) {
+      if (error instanceof Error && ['EAFNOSUPPORT', 'EADDRNOTAVAIL'].includes((error as NodeJS.ErrnoException).code ?? '')) {
+        skip();
+      }
+      throw error;
+    }
     try {
       expect((await rawRequest(v6Port, { host: '::1' })).status).toBe(200);
     } finally {
@@ -348,6 +356,12 @@ describe('search server — browser origin and Host policy (#50)', () => {
     'http://kb.example.com',
     'https://kb.example.com:8443',
     'chrome-extension://abcdef',
+    'https://kb.example.com/app/..',
+    'https://kb.example.com/%2e',
+    'http://localhost/app/..',
+    'https://kb.example.com\\app\\..',
+    'https://kb.example.com?',
+    'https://kb.example.com#',
   ])('rejects %s without returning index data', async (origin) => {
     const res = await search({ Origin: origin });
     expect(res.status).toBe(403);
@@ -406,5 +420,15 @@ describe('search server — browser origin and Host policy (#50)', () => {
     expect(create({ allowedOrigins: ['*'] })).toThrow(/Invalid allowed origin "\*"/);
     expect(create({ allowedOrigins: ['https://kb.example.com/app'] })).toThrow(/Invalid allowed origin/);
     expect(create({ allowedHosts: [''] })).toThrow(/Invalid allowed host/);
+  });
+
+  it.each([
+    'https://kb.example.com/app/..',
+    'https://kb.example.com/%2e',
+    'https://kb.example.com\\app\\..',
+    'https://kb.example.com?',
+    'https://kb.example.com#',
+  ])('refuses a normalized path or delimiter in the allow-list: %s', (origin) => {
+    expect(() => createRequestGuard({ allowedOrigins: [origin] })).toThrow(/Invalid allowed origin/);
   });
 });

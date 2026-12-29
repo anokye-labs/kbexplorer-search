@@ -46,6 +46,9 @@ function parseUrl(value: string): URL | undefined {
 
 /** Parse an `http(s)` origin with nothing after the host and port. */
 function parseOrigin(value: string): URL | undefined {
+  if (/[\u0000-\u0020\u007f]/.test(value) || !/^https?:\/\/[^/?#\\]+\/?$/i.test(value)) {
+    return undefined;
+  }
   const url = parseUrl(value);
   if (!url || !/^https?:$/.test(url.protocol)) return undefined;
   const hasExtra = url.username || url.password || url.pathname !== '/' || url.search || url.hash;
