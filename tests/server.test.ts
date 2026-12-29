@@ -1,4 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { request } from 'node:http';
+import { createRequestGuard } from '../src/request-guard.js';
 import { createSearchServer } from '../src/server.js';
 import type { EmbeddingProvider } from '../src/providers/interface.js';
 import type { EmbeddingArtifact, SearchUnit, EmbeddingVector } from '../src/types.js';
@@ -261,5 +263,148 @@ describe('search server — graph suggestions honour the access filter (AF-001, 
     const suggestionsBlob = JSON.stringify(body.suggestions);
     expect(suggestionsBlob).not.toContain('secret');
     expect(suggestionsBlob).not.toContain('SECRET Salaries');
+  });
+});
+
+/** Raw request: `fetch` normalizes the target and won't send Host or Origin. */
+function rawRequest(
+  port: number,
+  options: { method?: string; path?: string; headers?: Record<string, string>; body?: string; host?: string },
+): Promise<{ status: number; headers: Record<string, unknown>; body: string }> {
+  return new Promise((resolve, reject) => {
+    const req = request(
+      {
+        host: options.host ?? '127.0.0.1',
+        port,
+        method: options.method ?? 'GET',
+        path: options.path ?? '/health',
+        headers: options.headers,
+      },
+      (res) => {
+        let body = '';
+        res.on('data', (chunk) => (body += chunk));
+        res.on('end', () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body }));
+      },
+    );
+    req.on('error', reject);
+    req.end(options.body);
+  });
+}
+
+describe('search server — malformed request targets (#49)', () => {
+  const srv = createSearchServer(artifact, mockProvider(), { port: 0 });
+  let port: number;
+  beforeAll(async () => {
+    port = await srv.start();
+  });
+  afterAll(async () => {
+    await srv.stop();
+  });
+
+  it('answers 400 for `//` and keeps serving', async () => {
+    expect((await rawRequest(port, { path: '//' })).status).toBe(400);
+    expect((await rawRequest(port, {})).status).toBe(200);
+  });
+
+  it('serves requests when bound to an IPv6 host', async () => {
+    const v6 = createSearchServer(artifact, mockProvider(), { port: 0, host: '::1' });
+    const v6Port = await v6.start();
+    try {
+      expect((await rawRequest(v6Port, { host: '::1' })).status).toBe(200);
+    } finally {
+      await v6.stop();
+    }
+  });
+});
+
+describe('search server — browser origin and Host policy (#50)', () => {
+  const srv = createSearchServer(artifact, mockProvider(), {
+    port: 0,
+    allowedOrigins: ['https://kb.example.com/'],
+    allowedHosts: ['search.example.com'],
+  });
+  let port: number;
+  beforeAll(async () => {
+    port = await srv.start();
+  });
+  afterAll(async () => {
+    await srv.stop();
+  });
+
+  const search = (headers: Record<string, string>) =>
+    rawRequest(port, {
+      method: 'POST',
+      path: '/search',
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify({ query: 'audit validation' }),
+    });
+
+  it.each([
+    'https://evil.example',
+    'null',
+    'http://localhost.evil.example',
+    'http://127.0.0.1.evil.example:7700',
+    'https://kb.example.com.evil.example',
+    'http://kb.example.com',
+    'https://kb.example.com:8443',
+    'chrome-extension://abcdef',
+  ])('rejects %s without returning index data', async (origin) => {
+    const res = await search({ Origin: origin });
+    expect(res.status).toBe(403);
+    expect(res.headers['access-control-allow-origin']).toBeUndefined();
+    expect(res.body).not.toContain('Node A');
+  });
+
+  it.each([
+    'http://localhost:5173',
+    'https://localhost',
+    'http://127.0.0.1:4173',
+    'http://[::1]:5173',
+    'https://kb.example.com',
+  ])('allows %s and echoes only that origin', async (origin) => {
+    const res = await search({ Origin: origin });
+    expect(res.status).toBe(200);
+    expect(res.headers['access-control-allow-origin']).toBe(origin);
+    expect(res.headers.vary).toBe('Origin');
+  });
+
+  it('applies the same rule to preflight requests', async () => {
+    const preflight = (Origin: string) => rawRequest(port, { method: 'OPTIONS', path: '/search', headers: { Origin } });
+    expect((await preflight('https://evil.example')).status).toBe(403);
+    const allowed = await preflight('http://localhost:5173');
+    expect(allowed.status).toBe(204);
+    expect(allowed.headers['access-control-allow-headers']).toBe('Content-Type');
+  });
+
+  it('serves clients that send no Origin, without a CORS header', async () => {
+    const res = await search({});
+    expect(res.status).toBe(200);
+    expect(res.headers['access-control-allow-origin']).toBeUndefined();
+  });
+
+  it.each(['rebind.evil.example', 'localhost.evil.example:7700', 'user@localhost'])(
+    'rejects the Host header "%s" (DNS rebinding)',
+    async (Host) => {
+      expect((await search({ Host })).status).toBe(403);
+    },
+  );
+
+  it.each(['localhost:7700', '127.0.0.1', '[::1]:7700', '192.168.1.20:7700', 'search.example.com'])(
+    'accepts the Host header "%s"',
+    async (Host) => {
+      expect((await search({ Host })).status).toBe(200);
+    },
+  );
+
+  it('rejects a request without a Host header', () => {
+    // Node answers HTTP/1.1 requests like this itself; HTTP/1.0 ones reach us.
+    expect(createRequestGuard().isAllowedHost(undefined)).toBe(false);
+  });
+
+  it('refuses to start with a malformed allow-list entry', () => {
+    const create = (config: object) => () => createSearchServer(artifact, mockProvider(), config);
+    expect(create({ allowedOrigins: ['*'] })).toThrow(/Invalid allowed origin "\*"/);
+    expect(create({ allowedOrigins: ['https://kb.example.com/app'] })).toThrow(/Invalid allowed origin/);
+    expect(create({ allowedHosts: [''] })).toThrow(/Invalid allowed host/);
   });
 });

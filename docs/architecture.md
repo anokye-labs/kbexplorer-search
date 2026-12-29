@@ -152,6 +152,8 @@ This `filterUnit` hook is the boundary where the search package stops doing auth
 
 The `POST /search` request body defined in `SearchRequestBody` accepts `query`, `limit`, `cluster`, `entityType`, `minScore`, and `graphRanking`. When `graphRanking` is enabled, `applyGraphRanking` in `src/graph-ranking.ts` re-ranks the result set and returns `suggestions` derived from graph structure rather than raw embedding similarity.
 
+The service has no authentication. `src/request-guard.ts` limits browser access instead: only loopback origins and the origins in `ServerConfig.allowedOrigins` (`--allow-origin`) are answered, and the `Host` header must be a loopback name, an IP address, the configured host, or an entry in `ServerConfig.allowedHosts` (`--allow-host`). Everything else gets a 403.
+
 This is the main compatibility boundary between the package and its consumers: the host can call the library API directly or use the HTTP service, but it should not expect the package to know which user or principal is making the request.
 
 ## Provider and extension boundaries

@@ -82,6 +82,18 @@ Then point the template at it:
 VITE_SEARCH_SERVICE_URL=http://127.0.0.1:7700 npm run dev   # in kbexplorer-template
 ```
 
+### Who can read the service
+
+`serve` has no authentication, so it limits which web pages can read the index:
+
+- Pages on `localhost`, `127.0.0.1` and `[::1]` (any port) are allowed. This covers the template's dev and preview servers.
+- Any other origin gets a `403`. Allow a deployed site with `--allow-origin https://kb.example.com`. Repeat the option for more sites. There is no wildcard.
+- The `Host` header must be a loopback name, an IP address, or the `--host` value. This blocks DNS rebinding. Behind a proxy that forwards its public name, add `--allow-host search.example.com`.
+
+Clients that send no `Origin` header, such as `curl` and server-side code, are not affected. These rules protect against web pages. They don't replace authentication if you bind the service to a network interface.
+
+Library users set the same options as `allowedOrigins` and `allowedHosts` on `createSearchServer`.
+
 ### HTTP contract
 
 | Method & path | Body | Response |

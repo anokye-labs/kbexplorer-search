@@ -35,16 +35,24 @@ export interface ServeOptions {
   model?: string;
   /** Query embedding dimensions. Defaults to the artifact dimensions. */
   dimensions?: number;
+  /** Browser origins allowed besides loopback (repeatable `--allow-origin`). */
+  allowOrigins?: string[];
+  /** Host names allowed besides loopback and `host` (repeatable `--allow-host`). */
+  allowHosts?: string[];
   help: boolean;
 }
 
 /** Parse `serve` arguments into resolved options (pure, testable). */
 export function parseServeArgs(args: string[]): ServeOptions {
+  const allowOrigins: string[] = [];
+  const allowHosts: string[] = [];
   const out: ServeOptions = {
     dir: DEFAULT_ARTIFACT_DIR,
     port: DEFAULT_PORT,
     host: DEFAULT_HOST,
     provider: DEFAULT_PROVIDER,
+    allowOrigins,
+    allowHosts,
     help: false,
   };
   for (let i = 0; i < args.length; i++) {
@@ -58,6 +66,10 @@ export function parseServeArgs(args: string[]): ServeOptions {
     else if (a.startsWith('--host=')) out.host = a.slice('--host='.length);
     else if (a === '--provider') out.provider = args[++i] ?? out.provider;
     else if (a.startsWith('--provider=')) out.provider = a.slice('--provider='.length);
+    else if (a === '--allow-origin') allowOrigins.push(args[++i] ?? '');
+    else if (a.startsWith('--allow-origin=')) allowOrigins.push(a.slice('--allow-origin='.length));
+    else if (a === '--allow-host') allowHosts.push(args[++i] ?? '');
+    else if (a.startsWith('--allow-host=')) allowHosts.push(a.slice('--allow-host='.length));
     else if (a === '--model') out.model = args[++i];
     else if (a.startsWith('--model=')) out.model = a.slice('--model='.length);
     else if (a === '--dimensions') out.dimensions = parseInt(args[++i] ?? '', 10);
@@ -115,6 +127,8 @@ export async function startServe(
     port: opts.port,
     host: opts.host,
     lexicalIndex,
+    allowedOrigins: opts.allowOrigins,
+    allowedHosts: opts.allowHosts,
   });
   const port = await server.start();
   return { server, port, artifact };
@@ -147,10 +161,15 @@ function printServeHelp(): void {
     --dir <path>          Artifact directory (default: ${DEFAULT_ARTIFACT_DIR})
     --port <n>            Port to listen on (default: ${DEFAULT_PORT})
     --host <host>         Host/interface to bind (default: ${DEFAULT_HOST})
+    --allow-origin <url>  Let a site at this origin read the service (repeatable)
+    --allow-host <name>   Accept this Host name, e.g. behind a proxy (repeatable)
     --provider <name>     Embedding provider for queries (default: ${DEFAULT_PROVIDER})
     --model <id>          Query model (default: the indexed model from artifacts)
     --dimensions <n>      Query dimensions (default: the indexed dimensions)
     -h, --help            Show this help
+
+  The service has no authentication. Browser pages can read it only from
+  localhost, 127.0.0.1 and [::1] (any port), or an --allow-origin value.
 
   The query provider must match the one used to build the index. The OpenAI
   provider requires OPENAI_API_KEY in the environment. Use --provider lexical
@@ -178,7 +197,7 @@ export async function main(argv: string[]): Promise<void> {
     console.log(
       `kbexplorer-search: serving ${artifact.meta.unitCount} units ` +
         `(model ${artifact.meta.model}, ${artifact.meta.dimensions}d) at ` +
-        `http://${opts.host}:${port}`,
+        `http://${opts.host.includes(':') ? `[${opts.host}]` : opts.host}:${port}`,
     );
     console.log('  GET  /health   GET /stats   POST /search');
     // Resolves here; the http.Server keeps the event loop alive.

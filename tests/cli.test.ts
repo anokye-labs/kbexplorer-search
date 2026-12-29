@@ -67,6 +67,16 @@ describe('parseServeArgs', () => {
     expect(o.help).toBe(false);
   });
 
+  it('collects repeated --allow-origin and --allow-host values', () => {
+    const o = parseServeArgs([
+      '--allow-origin', 'https://a.example', '--allow-origin=https://b.example',
+      '--allow-host', 'search.example', '--allow-host=search2.example',
+    ]);
+    expect(o.allowOrigins).toEqual(['https://a.example', 'https://b.example']);
+    expect(o.allowHosts).toEqual(['search.example', 'search2.example']);
+    expect(parseServeArgs([]).allowOrigins).toEqual([]);
+  });
+
   it('parses flags in both --flag value and --flag=value forms', () => {
     const o = parseServeArgs([
       '--dir', '.idx', '--port=0', '--host', '0.0.0.0',
