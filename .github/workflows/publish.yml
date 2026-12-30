@@ -50,6 +50,6 @@ jobs:
       # `prepare`/`prepublishOnly` build dist/ before publish.
       # `npm stage publish` uploads a private candidate. It goes live only after a
       # maintainer approves it on npmjs.com with 2FA. Needs npm 11.15 or later.
-      - run: npm stage publish --access public
+      - run: npm stage publish --access public --provenance
         env:
           NODE_AUTH_TOKEN: ''

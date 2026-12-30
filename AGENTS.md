@@ -99,3 +99,10 @@ npm run build
 ## Verification
 
 Before declaring work done, run `npm run lint && npm run typecheck && npm run coverage && npm run build` and confirm all pass.
+## Publishing Policy
+
+- Never publish directly to npm (`npm publish`) from local machines, scripts, or CI workflows.
+- Never create, store, or reference long-lived npm tokens (`NPM_TOKEN`, `NODE_AUTH_TOKEN`, or bypass-2FA granular tokens) in code, `.npmrc`, or GitHub Actions workflows.
+- Automated releases run only from `.github/workflows/publish.yml` via GitHub Actions OIDC Trusted Publishing using `npm stage publish --access public --provenance` with `NODE_AUTH_TOKEN: ''`.
+- Staged releases do not become public until the repository owner reviews and approves them on npmjs.com with two-factor authentication (2FA).
+- Agents must not push release tags (`v*`), run `npm publish` or `npm stage publish`, or change package publishing settings without explicit owner approval for that release.
