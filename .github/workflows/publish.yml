@@ -4,7 +4,6 @@ on:
     tags: ['v*']
 permissions:
   contents: read
-  id-token: write
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -18,8 +17,21 @@ jobs:
   publish:
     needs: test
     runs-on: ubuntu-latest
+    # Only this job may request the identity token npm trusts.
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@v7
+
+      - name: Verify release tag matches package version
+        run: |
+          package_version="$(node -p "require('./package.json').version")"
+          if [[ "$GITHUB_REF" != "refs/tags/v$package_version" ]]; then
+            echo "::error::Release ref '$GITHUB_REF' does not match package.json version 'v$package_version'." >&2
+            exit 1
+          fi
+
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -36,6 +48,8 @@ jobs:
       # an explicit empty string to let OIDC take over. If trusted publishing
       # isn't registered yet, this step fails with ENEEDAUTH until it is.
       # `prepare`/`prepublishOnly` build dist/ before publish.
-      - run: npm publish --access public
+      # `npm stage publish` uploads a private candidate. It goes live only after a
+      # maintainer approves it on npmjs.com with 2FA. Needs npm 11.15 or later.
+      - run: npm stage publish --access public
         env:
           NODE_AUTH_TOKEN: ''
