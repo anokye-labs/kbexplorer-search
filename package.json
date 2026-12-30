@@ -1,6 +1,6 @@
 {
   "name": "@anokye-labs/kbexplorer-search",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Semantic search companion module for kbexplorer — index production and consumption over knowledge graphs",
   "type": "module",
   "exports": {
