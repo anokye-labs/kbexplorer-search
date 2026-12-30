@@ -4,6 +4,8 @@
 
 Node.js >= 22, TypeScript (strict, ESM), vitest for testing, eslint for linting.
 
+Two TypeScript versions are installed on purpose. `@typescript/native` is TypeScript 7 and provides the `tsc` command. `typescript` is TypeScript 6, which `typescript-eslint` still needs. Keep both names: npm decides which `tsc` wins from them.
+
 ## Critical Rules
 
 ### Deterministic Output
