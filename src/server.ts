@@ -14,9 +14,14 @@
  * graph structure and `suggestions` (related graph neighbors not in the result
  * set) are returned; otherwise `suggestions` is an empty array.
  *
+ * The service has no authentication, so it answers browser requests only from
+ * loopback origins and origins listed in `allowedOrigins` (see
+ * `request-guard.ts`). Other origins and unknown `Host` names get a 403.
+ *
  * Uses Node built-in http — no framework dependency.
  */
 
+import { isIP } from 'node:net';
 import { createServer, type Server, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { EmbeddingProvider } from './providers/interface.js';
 import type {
@@ -30,6 +35,7 @@ import type {
 import { createSearchEngine } from './search-engine.js';
 import { createLexicalSearchEngine, LEXICAL_PROVIDER_NAME } from './providers/lexical.js';
 import { applyGraphRanking, type RelatedSuggestion } from './graph-ranking.js';
+import { createRequestGuard } from './request-guard.js';
 
 export interface ServerConfig {
   port?: number;
@@ -57,6 +63,17 @@ export interface ServerConfig {
    * embedding providers.
    */
   lexicalIndex?: LexicalIndex;
+  /**
+   * Browser origins that may read this service, besides loopback ones
+   * (`localhost`, `127.0.0.1`, `[::1]`, any port), which are always allowed.
+   * Exact origins such as `https://kb.example.com`; there is no wildcard.
+   */
+  allowedOrigins?: string[];
+  /**
+   * Host names this service is reached by, besides loopback names, IP
+   * addresses and `host`. Needed behind a proxy that forwards its public name.
+   */
+  allowedHosts?: string[];
 }
 
 export interface SearchServer {
@@ -95,9 +112,6 @@ function jsonResponse(res: ServerResponse, status: number, body: unknown): void 
   const json = JSON.stringify(body);
   res.writeHead(status, {
     'Content-Type': 'application/json',
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type',
   });
   res.end(json);
 }
@@ -141,15 +155,45 @@ export function createSearchServer(
   const port = config?.port ?? 7700;
   const host = config?.host ?? '127.0.0.1';
   const engine = selectEngine(artifact, provider, config?.lexicalIndex);
+  const guard = createRequestGuard({
+    allowedOrigins: config?.allowedOrigins,
+    // An IPv6 literal needs no entry: IP addresses are always accepted.
+    allowedHosts: [...(isIP(host) ? [] : [host]), ...(config?.allowedHosts ?? [])],
+  });
 
   const httpServer = createServer(async (req, res) => {
+    if (!guard.isAllowedHost(req.headers.host)) {
+      jsonResponse(res, 403, { error: 'Host not allowed' });
+      return;
+    }
+
+    const origin = req.headers.origin;
+    res.setHeader('Vary', 'Origin');
+    if (origin !== undefined) {
+      if (!guard.isAllowedOrigin(origin)) {
+        jsonResponse(res, 403, { error: 'Origin not allowed' });
+        return;
+      }
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    }
+
     // CORS preflight
     if (req.method === 'OPTIONS') {
       jsonResponse(res, 204, null);
       return;
     }
 
-    const url = new URL(req.url ?? '/', `http://${host}:${port}`);
+    // `req.url` is untrusted: a target such as `//` does not parse, and an error
+    // thrown here would be an unhandled rejection that ends the process.
+    let url: URL;
+    try {
+      url = new URL(req.url ?? '/', 'http://localhost');
+    } catch {
+      jsonResponse(res, 400, { error: 'Invalid request URL' });
+      return;
+    }
 
     try {
       if (req.method === 'GET' && url.pathname === '/health') {

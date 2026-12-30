@@ -44,6 +44,7 @@ src/
   graph-ranking.ts      Graph-aware re-ranking and related-node suggestions
   snippet.ts            Shared snippet truncation used by every search engine
   server.ts             Localhost HTTP search service
+  request-guard.ts      Origin and Host policy for the HTTP service
   cli.ts                `serve` command — start the HTTP service from artifacts
   providers/
     interface.ts        EmbeddingProvider contract
